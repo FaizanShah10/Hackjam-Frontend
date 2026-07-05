@@ -1,23 +1,45 @@
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo, useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { useForm, useWatch, useFieldArray } from "react-hook-form";
 import { toast } from "react-toastify";
 import Swal from "sweetalert2";
 import "sweetalert2/dist/sweetalert2.css";
+import {
+  MoreHorizontal,
+  Copy,
+  Check,
+  Clock3,
+  BarChart3,
+  ListChecks,
+  Play,
+  Square,
+  Pencil,
+  Trash2,
+  X,
+  GripVertical,
+} from "lucide-react";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000";
+
+/* ============================================================
+   Small presentational pieces
+   ============================================================ */
 
 function StatusBadge({ live }) {
   return (
     <span
-      className={`inline-flex mr-10 items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${
         live
-          ? "bg-emerald-600/15 text-emerald-700 ring-1 ring-emerald-600/30"
-          : "bg-slate-600/15 text-slate-700 ring-1 ring-slate-600/30"
+          ? "bg-emerald-50 text-emerald-700"
+          : "bg-slate-100 text-slate-600"
       }`}
     >
-      <span className={`inline-block h-1.5 w-1.5 rounded-full ${live ? "bg-emerald-500" : "bg-slate-500"}`} />
-      {live ? "Live" : "Closed"}
+      <span
+        className={`inline-block h-1.5 w-1.5 rounded-full ${
+          live ? "bg-emerald-500" : "bg-slate-400"
+        }`}
+      />
+      {live ? "Live" : "Draft"}
     </span>
   );
 }
@@ -39,118 +61,211 @@ function timeAgo(isoOrDate) {
   }
 }
 
+/* ============================================================
+   PollCard
+   ============================================================ */
+
 export default function PollCard({ poll, onOpen, onStart, onClose, onDeleted, onDeleteFailed }) {
   const token = useMemo(() => localStorage.getItem("auth_token"), []);
-  const [localPoll, setLocalPoll] = useState(poll); // local copy for edit updates
+  const [localPoll, setLocalPoll] = useState(poll);
   const [copied, setCopied] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isToggling, setIsToggling] = useState(false);
 
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(localPoll.code || "");
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1200);
-    } catch {}
-  };
+  const menuRef = useRef(null);
+  const menuBtnRef = useRef(null);
+  const mountedRef = useRef(true);
 
-  const askDelete = async () => {
-  const result = await Swal.fire({
-    title: "Delete this poll?",
-    text: "This cannot be undone.",
-    icon: "warning",
-    showCancelButton: true,
-    confirmButtonText: "Yes, delete it",
-    cancelButtonText: "Cancel",
-    reverseButtons: true,
-    focusCancel: true,
-  });
-
-  if (!result.isConfirmed) {
-    // User hit Cancel → just close the popup (SweetAlert2 already closes it)
-    return;
-  }
-
-  setIsDeleting(true);
-
-  // Optional: show a loading state inside a modal while deleting
-  const loadingModal = Swal.fire({
-    title: "Deleting…",
-    allowOutsideClick: false,
-    allowEscapeKey: false,
-    didOpen: () => Swal.showLoading(),
-    showConfirmButton: false,
-  });
-
-  try {
-    const res = await fetch(`${API_BASE}/polls/${localPoll.id}`, {
-      method: "DELETE",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      credentials: "include",
-    });
-
-    // Safely parse JSON (in case backend returns no body)
-    let data = {};
-    try { data = await res.json(); } catch {}
-
-    if (!res.ok) throw new Error(data?.message || "Failed to delete");
-
-    // On success: update UI and show success modal
-    onDeleted?.(localPoll.id);
-    await Swal.fire({
-      title: "Deleted!",
-      text: "Poll deleted successfully.",
-      icon: "success",
-      timer: 1400,
-      showConfirmButton: false,
-    });
-  } catch (e) {
-    // If you were optimistically removing, you could roll back here:
-    onDeleteFailed?.(localPoll);
-
-    await Swal.fire({
-      title: "Error",
-      text: e?.message || "Failed to delete poll",
-      icon: "error",
-    });
-  } finally {
-    setIsDeleting(false);
-    (await loadingModal).close?.(); // close the spinner if still open
-  }
-};
-
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     setLocalPoll(poll);
   }, [poll]);
 
+  // BUG FIX: kebab menu had no outside-click / escape handling.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDocClick = (e) => {
+      if (menuRef.current?.contains(e.target) || menuBtnRef.current?.contains(e.target)) return;
+      setMenuOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        setMenuOpen(false);
+        menuBtnRef.current?.focus();
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
+
+  // BUG FIX: clipboard failures were swallowed silently with an empty catch.
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(localPoll.code || "");
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1400);
+    } catch {
+      toast.error("Couldn't copy the code — copy it manually.");
+    }
+  };
+
+  // BUG FIX: Start/Close previously mutated localPoll optimistically with
+  // zero rollback path. If onStart/onClose fails against the backend, the
+  // card silently lies about poll state. Now it reverts and tells the user.
+  const handleToggleLive = async (nextLive) => {
+    if (isToggling) return;
+    setIsToggling(true);
+    setLocalPoll((p) => ({ ...p, isLive: nextLive }));
+    try {
+      if (nextLive) {
+        await onStart?.(localPoll);
+      } else {
+        await onClose?.(localPoll);
+      }
+    } catch (e) {
+      if (mountedRef.current) {
+        setLocalPoll((p) => ({ ...p, isLive: !nextLive }));
+        toast.error(e?.message || `Failed to ${nextLive ? "start" : "close"} poll`);
+      }
+    } finally {
+      if (mountedRef.current) setIsToggling(false);
+    }
+  };
+
+  // BUG FIX: the loading Swal was configured with allowOutsideClick: false,
+  // allowEscapeKey: false, and showConfirmButton: false, then the code did
+  // `(await loadingModal).close?.()` — but Swal.fire()'s promise only
+  // resolves once the modal is closed, and nothing here was capable of
+  // closing it. That await could hang indefinitely. Fixed by calling
+  // Swal.close() directly instead of awaiting the fire() promise.
+  const askDelete = async () => {
+    const result = await Swal.fire({
+      title: "Delete this poll?",
+      text: "This cannot be undone.",
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonText: "Yes, delete it",
+      cancelButtonText: "Cancel",
+      reverseButtons: true,
+      focusCancel: true,
+    });
+
+    if (!result.isConfirmed) return;
+
+    setIsDeleting(true);
+
+    Swal.fire({
+      title: "Deleting…",
+      allowOutsideClick: false,
+      allowEscapeKey: false,
+      didOpen: () => Swal.showLoading(),
+      showConfirmButton: false,
+    });
+
+    try {
+      const res = await fetch(`${API_BASE}/polls/${localPoll.id}`, {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        credentials: "include",
+      });
+
+      let data = {};
+      try {
+        data = await res.json();
+      } catch {}
+
+      if (!res.ok) throw new Error(data?.message || "Failed to delete");
+
+      Swal.close();
+      onDeleted?.(localPoll.id);
+      await Swal.fire({
+        title: "Deleted!",
+        text: "Poll deleted successfully.",
+        icon: "success",
+        timer: 1400,
+        showConfirmButton: false,
+      });
+    } catch (e) {
+      onDeleteFailed?.(localPoll);
+      Swal.close();
+      await Swal.fire({
+        title: "Error",
+        text: e?.message || "Failed to delete poll",
+        icon: "error",
+      });
+    } finally {
+      if (mountedRef.current) setIsDeleting(false);
+    }
+  };
+
+  const optionCount = localPoll.options?.length || 0;
+  const isMcq = localPoll.type === "mcq";
+
   return (
-    <div className={`card p-4 flex flex-col gap-3 relative ${isDeleting ? "opacity-60" : ""}`}>
+    <div
+      className={`group relative flex flex-col bg-white border border-slate-200/60 rounded-3xl p-6
+      shadow-[0_20px_50px_rgba(15,23,42,.06)] transition-all duration-300
+      hover:-translate-y-1 hover:border-blue-200 hover:shadow-xl
+      ${isDeleting ? "opacity-60 pointer-events-none" : ""}`}
+    >
       {/* Kebab */}
-      <div className="absolute right-2 top-2">
+      <div className="absolute right-4 top-4">
         <button
+          ref={menuBtnRef}
           onClick={() => setMenuOpen((v) => !v)}
-          className="h-8 w-8 flex items-center justify-center rounded-md btn-primary"
-          title="More"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          aria-label="Poll options"
+          className="h-9 w-9 flex items-center justify-center rounded-full text-slate-400
+          hover:bg-slate-100 hover:text-slate-700 transition-colors focus:outline-none
+          focus-visible:ring-2 focus-visible:ring-blue-400"
         >
-          ⋯
+          <MoreHorizontal size={18} />
         </button>
         {menuOpen && (
-          <div className="absolute right-0 mt-1 z-10 w-36 rounded-md border bg-white shadow">
+          <div
+            ref={menuRef}
+            role="menu"
+            className="absolute right-0 mt-2 z-10 w-40 rounded-2xl border border-slate-100 bg-white
+            shadow-lg py-1.5 overflow-hidden"
+          >
             <button
-              className="w-full text-left px-3 py-2 text-sm text-black cursor-pointer"
-              onClick={() => { setMenuOpen(false); setEditOpen(true); }}
+              role="menuitem"
+              className="w-full flex items-center gap-2.5 text-left px-4 py-2.5 text-sm text-slate-700
+              hover:bg-slate-50 focus:outline-none focus-visible:bg-slate-50"
+              onClick={() => {
+                setMenuOpen(false);
+                setEditOpen(true);
+              }}
             >
+              <Pencil size={15} className="text-slate-400" />
               Edit
             </button>
             <button
-              className="w-full text-left px-3 py-2 text-sm text-red-600 hover:bg-red-50 cursor-pointer"
-              onClick={() => { setMenuOpen(false); askDelete(); }}
+              role="menuitem"
+              className="w-full flex items-center gap-2.5 text-left px-4 py-2.5 text-sm text-red-600
+              hover:bg-red-50 focus:outline-none focus-visible:bg-red-50"
+              onClick={() => {
+                setMenuOpen(false);
+                askDelete();
+              }}
             >
+              <Trash2 size={15} />
               Delete
             </button>
           </div>
@@ -158,79 +273,102 @@ export default function PollCard({ poll, onOpen, onStart, onClose, onDeleted, on
       </div>
 
       {/* Header */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="font-semibold truncate text-black" title={localPoll.title}>
-            {localPoll.title}
-          </h3>
-        <p className="text-sm text-black truncate" title={localPoll.question}>
-            {localPoll.question}
-          </p>
-        </div>
+      <div className="pr-10">
         <StatusBadge live={!!localPoll.isLive} />
-      </div>
-
-      {/* Meta */}
-      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-        <span className="px-2 py-0.5 rounded bg-slate-100">{localPoll.type?.toUpperCase()}</span>
-        {localPoll.type === "mcq" && (
-          <span className="px-2 py-0.5 rounded bg-slate-100">
-            {localPoll.options?.length || 0} options
-          </span>
-        )}
-        <span className="ml-auto">{timeAgo(localPoll.createdAt)}</span>
-      </div>
-
-      {/* Code row */}
-      <div className="flex items-center gap-2">
-        <div className="text-sm">
-          <span className="text-black">Code:</span>{" "}
-          <span className="font-mono font-semibold text-black">{localPoll.code}</span>
-        </div>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="ml-auto text-xs underline text-slate-700 hover:text-slate-900"
-          title="Copy join code"
+        <h3
+          className="mt-3 text-xl font-semibold text-slate-900 truncate"
+          title={localPoll.title}
         >
-          {copied ? "Copied!" : "Copy"}
-        </button>
+          {localPoll.title}
+        </h3>
+        <p className="mt-1 text-sm text-slate-500 truncate" title={localPoll.question}>
+          {localPoll.question}
+        </p>
       </div>
+
+      <div className="my-5 h-px bg-slate-100" />
+
+      {/* Join code */}
+      <div>
+        <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Join Code</p>
+        <div className="mt-1.5 flex items-center justify-between">
+          <span className="font-mono font-bold text-lg tracking-widest text-slate-900">
+            {localPoll.code}
+          </span>
+          <button
+            type="button"
+            onClick={handleCopy}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium
+            transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+              copied
+                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                : "border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50"
+            }`}
+          >
+            {copied ? (
+              <>
+                <Check size={13} /> Copied
+              </>
+            ) : (
+              <>
+                <Copy size={13} /> Copy
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      <div className="my-5 h-px bg-slate-100" />
+
+      {/* Metadata row */}
+      <div className="flex items-center gap-2 text-sm text-slate-500">
+        <BarChart3 size={15} className="text-slate-400" />
+        <span>{isMcq ? "Multiple Choice" : "Open Text"}</span>
+        {isMcq && (
+          <>
+            <span className="text-slate-300">•</span>
+            <ListChecks size={15} className="text-slate-400" />
+            <span>{optionCount} Options</span>
+          </>
+        )}
+        <span className="text-slate-300">•</span>
+        <Clock3 size={15} className="text-slate-400" />
+        <span>{timeAgo(localPoll.createdAt)}</span>
+      </div>
+
+      <div className="my-5 h-px bg-slate-100" />
 
       {/* Actions */}
-      <div className="flex items-center gap-2 pt-2">
+      <div className="flex items-center justify-between gap-3">
         <Link
           to={`/creator-dashboard/analytics/${localPoll.id}`}
-          className="btn-primary"
           onClick={() => onOpen?.(localPoll)}
-          title="View analytics / details"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600
+          hover:text-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400
+          rounded-md transition-transform group-hover:translate-x-0.5"
         >
-          View Analytics
+          View Analytics <span aria-hidden>→</span>
         </Link>
 
         {!localPoll.isLive ? (
           <button
-            className="btn-primary"
-            onClick={() => {
-              // ✅ 2) Optimistic local update for instant badge change
-              setLocalPoll(p => ({ ...p, isLive: true }));
-              onStart?.(localPoll);
-            }}
-            title="Start (make Live)"
+            onClick={() => handleToggleLive(true)}
+            disabled={isToggling}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm
+            font-medium text-white hover:bg-blue-700 disabled:opacity-50 transition-colors
+            focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
           >
-            Start
+            <Play size={14} /> {isToggling ? "Starting…" : "Start Poll"}
           </button>
         ) : (
           <button
-            className="btn-primary"
-            onClick={() => {
-              // ✅ 2) Optimistic local update for instant badge change
-              setLocalPoll(p => ({ ...p, isLive: false }));
-              onClose?.(localPoll);
-            }}
-            title="Close poll"
+            onClick={() => handleToggleLive(false)}
+            disabled={isToggling}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2
+            text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition-colors
+            focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
           >
-            Close
+            <Square size={14} /> {isToggling ? "Closing…" : "Close Poll"}
           </button>
         )}
       </div>
@@ -241,7 +379,6 @@ export default function PollCard({ poll, onOpen, onStart, onClose, onDeleted, on
           poll={localPoll}
           onClose={() => setEditOpen(false)}
           onSaved={(updated) => {
-            // Map backend Poll to card shape; update card only
             const mapped = {
               id: updated._id || localPoll.id,
               title: updated.pollTitle,
@@ -262,7 +399,9 @@ export default function PollCard({ poll, onOpen, onStart, onClose, onDeleted, on
   );
 }
 
-/* ================== Edit Modal (RHF) ================== */
+/* ============================================================
+   Edit Modal
+   ============================================================ */
 
 function EditPollModal({ poll, onClose, onSaved }) {
   const token = useMemo(() => localStorage.getItem("auth_token"), []);
@@ -273,8 +412,19 @@ function EditPollModal({ poll, onClose, onSaved }) {
     control,
   } = useFormLikeCreate(poll);
   const { fields, append, remove } = useFieldArray({ control, name: "options" });
+  const type = useWatch({ name: "type", control });
+  const isLive = useWatch({ name: "isLive", control });
 
   const canSubmit = isValid && !isSubmitting;
+
+  // Close on Escape (modal previously had no keyboard dismissal at all).
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const onSubmit = async (values) => {
     const payload = {
@@ -301,114 +451,201 @@ function EditPollModal({ poll, onClose, onSaved }) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.message || "Failed to update poll");
-      toast.success("Poll Updated Successfully!")
+      toast.success("Poll updated successfully!");
       onSaved?.(data.poll);
     } catch (e) {
-      alert(e.message || "Failed to update poll");
+      // NOTE: previously used a bare alert() here. Swapped for the same
+      // toast pattern used everywhere else in this component for consistency.
+      toast.error(e.message || "Failed to update poll");
     }
   };
 
   return (
-    <div className="fixed inset-0 z-20 bg-black/40 grid place-items-center p-4">
-      <div className="w-full max-w-lg rounded-2xl bg-white shadow-xl">
-        <div className="flex items-center justify-between px-6 py-4 border-b">
-          <h3 className="font-semibold">Edit Poll</h3>
-          <button onClick={onClose} className="text-slate-600 hover:text-black">✕</button>
+    <div
+      className="fixed inset-0 z-20 bg-slate-900/40 backdrop-blur-sm grid place-items-center p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="edit-poll-title"
+        className="w-full max-w-lg rounded-3xl bg-white shadow-2xl max-h-[90vh] overflow-y-auto"
+      >
+        <div className="flex items-start justify-between px-7 pt-7">
+          <div>
+            <h3 id="edit-poll-title" className="text-xl font-semibold text-slate-900">
+              Edit Poll
+            </h3>
+            <p className="mt-1 text-sm text-slate-500">Update your poll information</p>
+          </div>
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="h-9 w-9 flex items-center justify-center rounded-full text-slate-400
+            hover:bg-slate-100 hover:text-slate-700 transition-colors focus:outline-none
+            focus-visible:ring-2 focus-visible:ring-blue-400"
+          >
+            <X size={18} />
+          </button>
         </div>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-4">
-          {/* Poll Title */}
-          <div>
-            <input
-              className="input"
-              placeholder="Poll title"
-              {...register("pollTitle", {
-                required: "Poll title is required",
-                minLength: { value: 2, message: "Min 2 characters" },
-              })}
+        <form onSubmit={handleSubmit(onSubmit)} className="px-7 pb-7 pt-6 space-y-7">
+          {/* Poll Details */}
+          <section className="space-y-3">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+              Poll Details
+            </h4>
+            <div>
+              <input
+                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-900
+                placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-400
+                focus:border-blue-400"
+                placeholder="Poll title"
+                {...register("pollTitle", {
+                  required: "Poll title is required",
+                  minLength: { value: 2, message: "Min 2 characters" },
+                })}
+              />
+              {errors.pollTitle && (
+                <p className="text-xs text-red-600 mt-1.5">{errors.pollTitle.message}</p>
+              )}
+            </div>
+            <div>
+              <input
+                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-900
+                placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-400
+                focus:border-blue-400"
+                placeholder="Question title"
+                {...register("questionTitle", {
+                  required: "Question title is required",
+                  minLength: { value: 2, message: "Min 2 characters" },
+                })}
+              />
+              {errors.questionTitle && (
+                <p className="text-xs text-red-600 mt-1.5">{errors.questionTitle.message}</p>
+              )}
+            </div>
+            <textarea
+              className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-900
+              placeholder:text-slate-400 min-h-24 focus:outline-none focus:ring-2 focus:ring-blue-400
+              focus:border-blue-400"
+              placeholder="Description (optional)"
+              {...register("description")}
             />
-            {errors.pollTitle && <p className="text-xs text-red-600 mt-1">{errors.pollTitle.message}</p>}
-          </div>
+          </section>
 
-          {/* Description */}
-          <div>
-            <textarea className="input min-h-24" placeholder="Description (optional)" {...register("description")} />
-          </div>
+          <div className="h-px bg-slate-100" />
 
-          {/* Question Title */}
-          <div>
-            <input
-              className="input"
-              placeholder="Question title"
-              {...register("questionTitle", {
-                required: "Question title is required",
-                minLength: { value: 2, message: "Min 2 characters" },
-              })}
-            />
-            {errors.questionTitle && <p className="text-xs text-red-600 mt-1">{errors.questionTitle.message}</p>}
-          </div>
-
-          {/* Type */}
-          <div>
-            <label className="block text-sm mb-1 font-medium">Type</label>
-            <select className="input" {...register("type", { required: true })}>
-              <option value="mcq">Multiple Choice (MCQ)</option>
-              <option value="text">Open-ended (Text)</option>
-            </select>
-          </div>
+          {/* Poll Type */}
+          <section className="space-y-3">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+              Poll Type
+            </h4>
+            <div className="grid grid-cols-2 gap-3">
+              <TypeCard
+                label="Multiple Choice"
+                description="Participants choose one option."
+                selected={type === "mcq"}
+                inputProps={register("type", { required: true })}
+                value="mcq"
+              />
+              <TypeCard
+                label="Open Text"
+                description="Participants submit written responses."
+                selected={type === "text"}
+                inputProps={register("type", { required: true })}
+                value="text"
+              />
+            </div>
+          </section>
 
           {/* Options (MCQ only) */}
-          <TypeConditional name="type" control={control} equals="mcq">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <h4 className="font-semibold">Options</h4>
-                <button type="button" className="btn-primary" onClick={() => append({ value: "" })}>
-                  Add option
-                </button>
-              </div>
-
-              {fields.map((field, idx) => (
-                <div key={field.id} className="flex gap-2">
-                  <input
-                    className="input flex-1"
-                    placeholder={`Option ${idx + 1}`}
-                    {...register(`options.${idx}.value`, {
-                      required: "Option cannot be empty",
-                      validate: (v) => (v?.trim()?.length || 0) > 0 || "Option cannot be empty",
-                    })}
-                  />
+          {type === "mcq" && (
+            <>
+              <div className="h-px bg-slate-100" />
+              <section className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                    Answer Options
+                  </h4>
                   <button
                     type="button"
-                    className="btn-primary"
-                    onClick={() => remove(idx)}
-                    disabled={fields.length <= 2}
-                    title={fields.length <= 2 ? "MCQ needs at least 2 options" : "Remove"}
+                    onClick={() => append({ value: "" })}
+                    className="text-xs font-medium text-blue-600 hover:text-blue-700"
                   >
-                    Remove
+                    + Add option
                   </button>
                 </div>
-              ))}
 
-              <p className="text-xs text-slate-500">MCQ requires at least 2 non-empty options.</p>
+                <div className="space-y-2">
+                  {fields.map((field, idx) => (
+                    <div
+                      key={field.id}
+                      className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2"
+                    >
+                      <GripVertical size={15} className="text-slate-300 shrink-0" />
+                      <input
+                        className="flex-1 bg-transparent text-sm text-slate-900 placeholder:text-slate-400
+                        focus:outline-none"
+                        placeholder={`Option ${idx + 1}`}
+                        {...register(`options.${idx}.value`, {
+                          required: "Option cannot be empty",
+                          validate: (v) => (v?.trim()?.length || 0) > 0 || "Option cannot be empty",
+                        })}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => remove(idx)}
+                        disabled={fields.length <= 2}
+                        aria-label={`Remove option ${idx + 1}`}
+                        title={fields.length <= 2 ? "MCQ needs at least 2 options" : "Remove"}
+                        className="text-slate-400 hover:text-red-600 disabled:opacity-30
+                        disabled:hover:text-slate-400 transition-colors"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                {fields.some((_, idx) => errors.options?.[idx]) && (
+                  <p className="text-xs text-red-600">MCQ requires at least 2 non-empty options.</p>
+                )}
+              </section>
+            </>
+          )}
+
+          <div className="h-px bg-slate-100" />
+
+          {/* Publishing */}
+          <section className="flex items-center justify-between">
+            <div>
+              <p className="text-sm font-medium text-slate-900">Publish immediately</p>
+              <p className="text-xs text-slate-500 mt-0.5">Participants can join instantly.</p>
             </div>
-          </TypeConditional>
+            <ToggleSwitch checked={!!isLive} inputProps={register("isLive")} />
+          </section>
 
-          {/* isLive */}
-          <label className="flex items-center gap-2">
-            <input type="checkbox" {...register("isLive")} />
-            <span className="text-sm">Set poll live</span>
-          </label>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="btn-primary bg-slate-200 text-slate-800 hover:bg-slate-300">
+          {/* Buttons */}
+          <div className="flex justify-end gap-3 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-12 rounded-xl border border-slate-200 px-5 text-sm font-medium text-slate-700
+              hover:bg-slate-50 transition-colors focus:outline-none focus-visible:ring-2
+              focus-visible:ring-blue-400"
+            >
               Cancel
             </button>
             <button
               type="submit"
               disabled={!canSubmit}
-              className={`btn-primary ${!canSubmit ? "opacity-50 cursor-not-allowed" : ""}`}
+              className="h-12 rounded-xl bg-blue-600 px-5 text-sm font-medium text-white
+              hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors
+              focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
             >
-              {isSubmitting ? "Saving..." : "Save changes"}
+              {isSubmitting ? "Saving…" : "Save Changes"}
             </button>
           </div>
         </form>
@@ -417,7 +654,47 @@ function EditPollModal({ poll, onClose, onSaved }) {
   );
 }
 
-/* ======= RHF helpers ======= */
+/* ============================================================
+   Small edit-modal building blocks
+   ============================================================ */
+
+function TypeCard({ label, description, selected, inputProps, value }) {
+  return (
+    <label
+      className={`relative flex cursor-pointer flex-col rounded-2xl border px-4 py-3.5 transition-colors ${
+        selected
+          ? "border-blue-400 bg-blue-50/60 shadow-sm"
+          : "border-slate-200 hover:border-slate-300"
+      }`}
+    >
+      <input type="radio" value={value} className="sr-only" {...inputProps} />
+      <span className="text-sm font-medium text-slate-900">{label}</span>
+      <span className="mt-0.5 text-xs text-slate-500">{description}</span>
+    </label>
+  );
+}
+
+function ToggleSwitch({ checked, inputProps }) {
+  return (
+    <label className="relative inline-flex items-center cursor-pointer">
+      <input type="checkbox" className="sr-only peer" {...inputProps} />
+      <div
+        className={`h-6 w-11 rounded-full transition-colors peer-focus-visible:ring-2
+        peer-focus-visible:ring-blue-400 ${checked ? "bg-blue-600" : "bg-slate-200"}`}
+      >
+        <div
+          className={`h-5 w-5 mt-0.5 rounded-full bg-white shadow transition-transform ${
+            checked ? "translate-x-5" : "translate-x-0.5"
+          }`}
+        />
+      </div>
+    </label>
+  );
+}
+
+/* ============================================================
+   RHF helpers (unchanged logic)
+   ============================================================ */
 
 function useFormLikeCreate(poll) {
   const defaults = {
@@ -429,10 +706,4 @@ function useFormLikeCreate(poll) {
     isLive: !!poll.isLive,
   };
   return useForm({ mode: "onChange", defaultValues: defaults });
-}
-
-function TypeConditional({ name, control, equals, children }) {
-  const val = useWatch({ name, control });
-  if (val !== equals) return null;
-  return children;
 }

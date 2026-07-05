@@ -79,9 +79,9 @@ export default function Signin() {
            
 
             <p className="mt-8 text-center text-sm text-slate-600">
-              Already have an account?{" "}
-              <Link className="font-semibold text-blue-600 hover:text-blue-700" to="/sign-in">
-                Sign in
+              Don't have an account?{" "}
+              <Link className="font-semibold text-blue-600 hover:text-blue-700" to="/sign-up">
+                Sign up
               </Link>
             </p>
           </div>

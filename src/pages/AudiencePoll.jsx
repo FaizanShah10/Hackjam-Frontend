@@ -1,29 +1,13 @@
 // pages/AudiencePoll.jsx
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
+import AudienceLoading from "../components/audience-poll/AudienceLoading";
+import AudienceError from "../components/audience-poll/AudienceError";
+import AudiencePollCard from "../components/audience-poll/AudiencePollCard";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000";
-
-function Bar({ label, count, pct }) {
-  return (
-    <div className="w-full">
-      <div className="flex items-center justify-between text-sm mb-1">
-        <div className="truncate">{label}</div>
-        <div className="text-slate-500">
-          {count} · {pct}%
-        </div>
-      </div>
-      <div className="w-full bg-slate-200/50 rounded-full h-3 overflow-hidden">
-        <div
-          className="h-3 rounded-full bg-[#2F5E93] transition-all"
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-    </div>
-  );
-}
 
 export default function AudiencePoll() {
   const { code } = useParams();
@@ -36,15 +20,11 @@ export default function AudiencePoll() {
   const [submitting, setSubmitting] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-
-  // live summary
   const [summary, setSummary] = useState(null);
 
-  // simple email check (kept lightweight)
   const isValidEmail = (v) =>
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((v || "").trim());
 
-  // fetch poll by code
   useEffect(() => {
     const run = async () => {
       try {
@@ -68,7 +48,6 @@ export default function AudiencePoll() {
     run();
   }, [code]);
 
-  // poll summary every 3s (only if poll exists and is live and submitted OR you want always-on)
   useEffect(() => {
     if (!poll || !poll.isLive) return;
     let t;
@@ -147,162 +126,46 @@ export default function AudiencePoll() {
     }
   };
 
-  if (loading) {
-    return <div className="max-w-2xl mx-auto p-6 card">Loading…</div>;
-  }
+  if (loading) return <AudienceLoading />;
+
   if (error) {
     return (
       <>
-        <div className="max-w-2xl mx-auto p-6 card text-red-600">{error}</div>
+        <AudienceError message={error} />
         <ToastContainer position="top-right" newestOnTop />
       </>
     );
   }
+
   if (!poll) {
     return (
       <>
-        <div className="max-w-2xl mx-auto p-6 card">Poll not found.</div>
+        <AudienceError message="Poll not found." />
         <ToastContainer position="top-right" newestOnTop />
       </>
     );
   }
 
   return (
-    <>
-    <div className="w-[100vw] h-[100vh] flex items-center justify-center bg-slate-300">
-      <div className="max-w-2xl mx-auto p-6">
-      {/* Remove this ToastContainer if you already have a global one */}
+    <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] px-4 py-10">
       <ToastContainer position="top-right" newestOnTop />
 
-      <div className="card p-6">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xl font-semibold">{poll.pollTitle}</h2>
-          <span
-            className={`px-2 py-0.5 rounded text-xs ${
-              poll.isLive
-                ? "bg-emerald-100 text-emerald-700"
-                : "bg-slate-100 text-slate-700"
-            }`}
-          >
-            {poll.isLive ? "Live" : "Closed"}
-          </span>
-        </div>
-        {poll.description && (
-          <p className="text-slate-500 mt-1">{poll.description}</p>
-        )}
-
-        <div className="mt-4">
-          <h4 className="font-semibold">{poll.questionTitle}</h4>
-
-          {!submitted && (
-            <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-sm mb-1">Your Name</label>
-                <input
-                  className="input text-sm"
-                  placeholder="Enter your name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="block text-sm mb-1">Your Email</label>
-                <input
-                  className="input text-sm"
-                  type="email"
-                  placeholder="Enter your correct Email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* MCQ */}
-          {poll.type === "mcq" && !submitted && (
-            <div className="mt-3 space-y-2">
-              {poll.options.map((opt, i) => (
-                <label
-                  key={i}
-                  className="flex items-center gap-3 p-3 rounded border cursor-pointer hover:bg-slate-50"
-                >
-                  <input
-                    type="radio"
-                    name="opt"
-                    checked={picked === i}
-                    onChange={() => setPicked(i)}
-                  />
-                  <span>{opt}</span>
-                </label>
-              ))}
-              <div className="flex justify-end mt-3">
-                <button
-                  className="btn-primary cursor-pointer disabled:opacity-60"
-                  onClick={submit}
-                  disabled={submitting}
-                >
-                  {submitting ? "Submitting…" : "Submit"}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Text */}
-          {poll.type === "text" && !submitted && (
-            <div className="mt-3 space-y-2">
-              <textarea
-                className="input min-h-28"
-                placeholder="Type your response…"
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-              />
-              <div className="flex justify-end mt-1">
-                <button
-                  className="btn-primary cursor-pointer disabled:opacity-60"
-                  onClick={submit}
-                  disabled={submitting}
-                >
-                  {submitting ? "Submitting…" : "Submit"}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Thank you / results */}
-          {submitted && (
-            <div className="mt-4 p-4 rounded bg-emerald-50 text-emerald-800">
-              Thanks! Your response has been recorded.
-            </div>
-          )}
-
-          {/* Live results */}
-          {poll.type === "mcq" && summary && (
-            <div className="mt-6 space-y-3">
-              {poll.options.map((opt, idx) => {
-                const count = summary.counts?.[idx] ?? 0;
-                const total = summary.total ?? 0;
-                const pct = total ? Math.round((count * 100) / total) : 0;
-                return <Bar key={idx} label={opt} count={count} pct={pct} />;
-              })}
-              {!summary.total && (
-                <div className="text-sm text-slate-500">No responses yet.</div>
-              )}
-            </div>
-          )}
-
-          {poll.type === "text" && summary && (
-            <div className="mt-6 text-sm text-slate-600">
-              Total responses: {summary.total ?? 0}
-              {/* You can add a paginated preview of texts with GET /polls/:id/responses */}
-            </div>
-          )}
-        </div>
-      </div>
+      <AudiencePollCard
+        poll={poll}
+        code={code}
+        name={name}
+        email={email}
+        onNameChange={(e) => setName(e.target.value)}
+        onEmailChange={(e) => setEmail(e.target.value)}
+        picked={picked}
+        onPick={setPicked}
+        text={text}
+        onTextChange={(e) => setText(e.target.value)}
+        submitted={submitted}
+        submitting={submitting}
+        onSubmit={submit}
+        summary={summary}
+      />
     </div>
-
-    </div>
-    
-    </>
-    
   );
 }

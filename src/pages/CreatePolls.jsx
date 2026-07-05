@@ -1,6 +1,15 @@
 import React, { useMemo } from "react";
-import { useForm, useFieldArray, Controller } from "react-hook-form";
+import { useForm, useFieldArray } from "react-hook-form";
 import { toast } from "react-toastify";
+import CreatePollHeader from "../components/create-poll/CreatePollHeader";
+import FormSection from "../components/create-poll/FormSection";
+import PollTypeSelector from "../components/create-poll/PollTypeSelector";
+import AnswerOptionsSection from "../components/create-poll/AnswerOptionsSection";
+import LivePreviewPanel from "../components/create-poll/LivePreviewPanel";
+import PublishingPanel from "../components/create-poll/PublishingPanel";
+import CreatePollActionBar from "../components/create-poll/CreatePollActionBar";
+import ValidationMessage from "../components/create-poll/ValidationMessage";
+import ToggleSwitch from "../components/create-poll/ToggleSwitch";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000";
 
@@ -10,15 +19,16 @@ export default function CreatePoll({ navigate }) {
     control,
     handleSubmit,
     watch,
-    formState: { errors, isSubmitting, isValid },
+    setValue,
+    formState: { errors, isSubmitting, isValid, touchedFields },
   } = useForm({
     mode: "onChange",
     defaultValues: {
       pollTitle: "",
       questionTitle: "",
       description: "",
-      type: "mcq",    // "mcq" | "text"
-      options: [{ value: "" }, { value: "" }], // at least 2 for mcq
+      type: "mcq",
+      options: [{ value: "" }, { value: "" }],
       isLive: false,
     },
   });
@@ -29,10 +39,25 @@ export default function CreatePoll({ navigate }) {
   });
 
   const type = watch("type");
+  const pollTitle = watch("pollTitle");
+  const questionTitle = watch("questionTitle");
+  const description = watch("description");
+  const options = watch("options");
+  const isLive = watch("isLive");
+
   const canSubmit = useMemo(() => isValid && !isSubmitting, [isValid, isSubmitting]);
 
+  const checklist = useMemo(() => {
+    const filledOptions = (options || []).filter((o) => o?.value?.trim()).length;
+    return {
+      title: (pollTitle?.trim()?.length || 0) >= 2,
+      question: (questionTitle?.trim()?.length || 0) >= 2,
+      options: type === "text" || filledOptions >= 2,
+      publish: true,
+    };
+  }, [pollTitle, questionTitle, options, type]);
+
   const onSubmit = async (values) => {
-    // Build payload to match backend model
     const payload = {
       pollTitle: values.pollTitle.trim(),
       questionTitle: values.questionTitle.trim(),
@@ -40,17 +65,15 @@ export default function CreatePoll({ navigate }) {
       type: values.type,
       options:
         values.type === "mcq"
-          ? values.options.map(o => (o?.value || "").trim()).filter(Boolean)
+          ? values.options.map((o) => (o?.value || "").trim()).filter(Boolean)
           : [],
       isLive: !!values.isLive,
     };
 
-    // Extra client-side guard for MCQ options
     if (payload.type === "mcq" && payload.options.length < 2) {
       alert("MCQ requires at least 2 non-empty options.");
       return;
     }
-
 
     try {
       const token = localStorage.getItem("auth_token");
@@ -67,138 +90,170 @@ export default function CreatePoll({ navigate }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data?.message || "Failed to create poll");
 
-      toast.success("Poll Created Successfully!!")
+      toast.success("Poll Created Successfully!!");
       navigate("/creator-dashboard/polls");
     } catch (err) {
       toast.error("Failed to create poll");
     }
   };
 
+  const handleSaveDraft = handleSubmit((values) =>
+    onSubmit({ ...values, isLive: false })
+  );
+
   return (
-    <section className="space-y-4">
-      <h2 className="text-xl font-semibold text-black">Create Poll</h2>
+    <div className="mx-auto max-w-[1400px] pb-28">
+      <CreatePollHeader />
 
-      <form onSubmit={handleSubmit(onSubmit)} className="card p-6 space-y-4">
-        {/* Poll Title */}
-        <div>
-          <input
-            className="input"
-            placeholder="Poll title"
-            {...register("pollTitle", {
-              required: "Poll title is required",
-              minLength: { value: 2, message: "Min 2 characters" },
-            })}
-          />
-          {errors.pollTitle && (
-            <p className="text-xs text-red-600 mt-1">{errors.pollTitle.message}</p>
-          )}
-        </div>
-
-        {/* Description (optional) */}
-        <div>
-          <textarea
-            className="input min-h-24"
-            placeholder="Description (optional)"
-            {...register("description")}
-          />
-        </div>
-
-        {/* Question Title */}
-        <div>
-          <input
-            className="input"
-            placeholder="Question title"
-            {...register("questionTitle", {
-              required: "Question title is required",
-              minLength: { value: 2, message: "Min 2 characters" },
-            })}
-          />
-          {errors.questionTitle && (
-            <p className="text-xs text-red-600 mt-1">{errors.questionTitle.message}</p>
-          )}
-        </div>
-
-        {/* Type */}
-        <div>
-          <label className="block text-sm mb-1 font-medium text-black">Type</label>
-          <select
-            className="input"
-            {...register("type", { required: true })}
-          >
-            <option value="mcq">Multiple Choice (MCQ)</option>
-            <option value="text">Open-ended (Text)</option>
-          </select>
-        </div>
-
-        {/* Options (only for MCQ) */}
-        {type === "mcq" && (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <h3 className="font-semibold text-black">Options</h3>
-              <button
-                type="button"
-                className="btn-primary cursor-pointer"
-                onClick={() => append({ value: "" })}
-              >
-                Add option
-              </button>
-            </div>
-
-            {fields.length === 0 && (
-              <p className="text-slate-800 text-sm">Add at least 2 options.</p>
-            )}
-
-            <div className="space-y-2">
-              {fields.map((field, idx) => (
-                <div key={field.id} className="flex gap-2">
+      <form onSubmit={handleSubmit(onSubmit)} className="mt-8">
+        <input type="checkbox" className="sr-only" {...register("isLive")} tabIndex={-1} aria-hidden="true" />
+        <div className="grid gap-8 lg:grid-cols-[1fr_340px] xl:grid-cols-[1fr_380px]">
+          {/* Left column — builder */}
+          <div className="space-y-6">
+            {/* Section 1: Poll Information */}
+            <FormSection
+              title="Poll Information"
+              description="Give your poll a clear title and define the question participants will answer."
+            >
+              <div className="space-y-6">
+                <div>
+                  <label htmlFor="pollTitle" className="block text-sm font-medium text-[#0F172A]">
+                    Poll Title
+                  </label>
+                  <p className="mt-1 text-sm text-[#64748B]">
+                    A short, descriptive name for your poll.
+                  </p>
                   <input
-                    className="input flex-1"
-                    placeholder={`Option ${idx + 1}`}
-                    {...register(`options.${idx}.value`, {
-                      required: "Option cannot be empty",
-                      validate: v =>
-                        (v?.trim()?.length || 0) > 0 || "Option cannot be empty",
+                    id="pollTitle"
+                    className="poll-builder-input mt-3 w-full"
+                    placeholder="e.g. Team Standup Feedback"
+                    {...register("pollTitle", {
+                      required: "Poll title is required",
+                      minLength: { value: 2, message: "Min 2 characters" },
                     })}
                   />
-                  <button
-                    type="button"
-                    className="btn-primary cursor-pointer"
-                    onClick={() => remove(idx)}
-                    disabled={fields.length <= 2} // keep at least 2
-                    title={fields.length <= 2 ? "MCQ needs at least 2 options" : "Remove"}
-                  >
-                    Remove
-                  </button>
+                  <ValidationMessage
+                    error={errors.pollTitle}
+                    isValid={!errors.pollTitle && (pollTitle?.trim()?.length || 0) >= 2}
+                    showValid={!!touchedFields.pollTitle}
+                  />
                 </div>
-              ))}
+
+                <div>
+                  <label htmlFor="description" className="block text-sm font-medium text-[#0F172A]">
+                    Description
+                    <span className="ml-1 font-normal text-[#64748B]">(optional)</span>
+                  </label>
+                  <p className="mt-1 text-sm text-[#64748B]">
+                    Provide context so participants understand the purpose.
+                  </p>
+                  <textarea
+                    id="description"
+                    className="poll-builder-input mt-3 min-h-[100px] w-full resize-y"
+                    placeholder="Brief context for participants…"
+                    {...register("description")}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="questionTitle" className="block text-sm font-medium text-[#0F172A]">
+                    Question
+                  </label>
+                  <p className="mt-1 text-sm text-[#64748B]">
+                    Ask one clear question. Keep it concise for better engagement.
+                  </p>
+                  <input
+                    id="questionTitle"
+                    className="poll-builder-input mt-3 w-full"
+                    placeholder="e.g. What's your favorite framework?"
+                    {...register("questionTitle", {
+                      required: "Question title is required",
+                      minLength: { value: 2, message: "Min 2 characters" },
+                    })}
+                  />
+                  <ValidationMessage
+                    error={errors.questionTitle}
+                    isValid={!errors.questionTitle && (questionTitle?.trim()?.length || 0) >= 2}
+                    showValid={!!touchedFields.questionTitle}
+                  />
+                </div>
+              </div>
+            </FormSection>
+
+            {/* Section 2: Poll Type */}
+            <FormSection
+              title="Poll Type"
+              description="Choose how participants will respond to your question."
+            >
+              <PollTypeSelector
+                value={type}
+                onChange={(val) => setValue("type", val, { shouldValidate: true })}
+                register={register}
+              />
+            </FormSection>
+
+            {/* Section 3: Answer Options */}
+            {type === "mcq" && (
+              <FormSection
+                title="Answer Options"
+                description="Add the choices participants can select from."
+              >
+                <AnswerOptionsSection
+                  fields={fields}
+                  register={register}
+                  errors={errors}
+                  onAppend={() => append({ value: "" })}
+                  onRemove={remove}
+                />
+              </FormSection>
+            )}
+
+            {/* Publishing toggle (mobile — also in sidebar on desktop) */}
+            <div className="rounded-3xl border border-slate-200/60 bg-white p-8 shadow-[0_20px_50px_rgba(15,23,42,.05)] lg:hidden">
+              <h3 className="text-xl font-semibold text-[#0F172A]">Publishing Settings</h3>
+              <p className="mt-1.5 text-sm text-[#64748B]">
+                Control when your poll goes live.
+              </p>
+              <div className="mt-6">
+                <ToggleSwitch
+                  id="isLive-mobile"
+                  checked={!!isLive}
+                  onChange={(val) => setValue("isLive", val, { shouldValidate: true })}
+                  label="Publish immediately after creation"
+                  description="Participants can join instantly."
+                />
+              </div>
             </div>
-
-            {/* Group-level hint */}
-            <p className="text-xs text-slate-800">
-              MCQ requires at least <b>2</b> non-empty options.
-            </p>
           </div>
-        )}
 
-        {/* isLive toggle (optional) */}
-        <label className="flex items-center gap-2">
-          <input type="checkbox" {...register("isLive")} />
-          <span className="text-sm text-slate-800">Set poll live immediately</span>
-        </label>
-
-        {/* Submit */}
-        <div className="flex justify-end gap-3">
-          <button
-            type="submit"
-            disabled={!canSubmit}
-            className={`btn-primary cursor-pointer ${
-              !canSubmit ? "opacity-50 cursor-not-allowed" : ""
-            }`}
-          >
-            {isSubmitting ? "Creating..." : "Create Poll"}
-          </button>
+          {/* Right column — preview & publishing */}
+          <aside className="space-y-4">
+            <LivePreviewPanel
+              pollTitle={pollTitle}
+              questionTitle={questionTitle}
+              description={description}
+              type={type}
+              options={options}
+              isLive={isLive}
+            />
+            <div className="hidden lg:block">
+              <PublishingPanel
+                isLive={isLive}
+                onToggleLive={(val) => setValue("isLive", val, { shouldValidate: true })}
+                checklist={checklist}
+                type={type}
+              />
+            </div>
+          </aside>
         </div>
+
+        <CreatePollActionBar
+          onCancel={() => navigate("polls")}
+          onSaveDraft={handleSaveDraft}
+          isSubmitting={isSubmitting}
+          canSubmit={canSubmit}
+        />
       </form>
-    </section>
+    </div>
   );
 }
